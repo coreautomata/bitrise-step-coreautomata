@@ -1,0 +1,177 @@
+title: CoreAutomata run
+summary: Run CoreAutomata test cases on real Android and iOS devices and gate the build on the result.
+description: |-
+  Runs test cases from your CoreAutomata project library on your own paired Android and iOS
+  devices, waits for the result, writes a JUnit report for the Tests tab and fails the step on
+  test failures (or only on errors, with `fail_on: never`).
+
+  CoreAutomata is a proprietary, commercial service: you need a CoreAutomata account and a
+  scoped API key. This step is a thin MIT-licensed wrapper around the CoreAutomata CLI
+  (`@coreautomata/cli` on npm), which it runs with `npx`; the stack needs Node.js 20.3 or newer.
+
+  Setup:
+  1. On the CoreAutomata **Integrations** page, create a key for CI with the `read` and `run`
+     scopes only, limited to the projects CI runs, with a monthly action budget, a daily
+     device-minute limit and an expiry date.
+  2. Add it as a Bitrise **Secret** named `COREAUTOMATA_API_KEY` (not exposed to pull requests
+     from forks).
+  3. Add this step after your build step. To test the app this build produced, set `app` to
+     `$BITRISE_APK_PATH` or `$BITRISE_IPA_PATH`.
+  4. Add **Deploy to Bitrise.io** after it (with `is_always_run: true`) to see the results in
+     the Tests tab.
+
+  The default idempotency key (from `BITRISE_BUILD_SLUG`) makes the CLI's own request retries,
+  and a repeat of the same step with the same inputs inside one build, return the run already
+  started. A rebuild gets a new build slug and starts a new, charged run.
+website: https://www.coreautomata.com
+source_code_url: https://github.com/coreautomata/bitrise-step-coreautomata
+support_url: https://github.com/coreautomata/bitrise-step-coreautomata/issues
+
+project_type_tags:
+  - android
+  - ios
+  - react-native
+  - flutter
+  - xamarin
+  - cordova
+  - ionic
+type_tags:
+  - test
+
+is_always_run: false
+is_skippable: false
+run_if: ""
+
+toolkit:
+  bash:
+    entry_file: step.sh
+
+inputs:
+  - api_key: $COREAUTOMATA_API_KEY
+    opts:
+      title: API key
+      summary: A scoped CoreAutomata API key with the read and run scopes, from a Secret.
+      description: |-
+        A CoreAutomata API key (`cai_...`) with the `read` and `run` scopes. Pass it from a Bitrise
+        Secret (default: the Secret `COREAUTOMATA_API_KEY`); never paste the key here. The step
+        hands it to the CLI only through the environment and never prints it.
+      is_required: true
+      is_sensitive: true
+  - project: ""
+    opts:
+      title: Project id
+      summary: The CoreAutomata project id.
+      is_required: true
+  - tag: ""
+    opts:
+      title: Tags
+      summary: Run library cases with any of these tags (comma-separated).
+      description: Pick one of `tag`, `cases`, `folder` or `smoke`.
+      category: Selection
+  - cases: ""
+    opts:
+      title: Case ids
+      summary: Library case ids to run (comma-separated).
+      category: Selection
+  - folder: ""
+    opts:
+      title: Folder
+      summary: A library folder id or "/"-path (includes subfolders).
+      category: Selection
+  - smoke: "no"
+    opts:
+      title: Smoke cases
+      summary: Set to "yes" to run the cases tagged smoke.
+      category: Selection
+      value_options:
+        - "yes"
+        - "no"
+  - build: ""
+    opts:
+      title: Build
+      summary: Build to run against ("latest" or a build id). Leave empty for the newest build with cases.
+      category: Build
+  - app: ""
+    opts:
+      title: App file
+      summary: An .apk, .xapk or .ipa built in this workflow, for example $BITRISE_APK_PATH.
+      description: |-
+        The file is uploaded as a new build (carrying the cases from the latest build) and installed
+        before the run. Use `build` or `app`, not both.
+      category: Build
+  - devices: auto
+    opts:
+      title: Devices
+      summary: '"auto" or up to 5 device ids (comma-separated).'
+  - base_url: ""
+    opts:
+      title: API base URL
+      summary: Leave empty for https://api.coreautomata.com.
+      category: Advanced
+  - wait: "yes"
+    opts:
+      title: Wait for the result
+      summary: Wait for the run to finish (needed for the result, the JUnit report and the step status).
+      value_options:
+        - "yes"
+        - "no"
+  - junit_path: $BITRISE_DEPLOY_DIR/coreautomata-junit.xml
+    opts:
+      title: JUnit report path
+      summary: Where to write the JUnit XML report.
+      is_required: true
+  - fail_on: failed
+    opts:
+      title: Fail on
+      summary: '"failed" fails the step on test failures; "never" only fails on errors.'
+      value_options:
+        - failed
+        - never
+  - timeout: "3600"
+    opts:
+      title: Timeout (seconds)
+      summary: Stop waiting after this long (the run keeps going on the server). timeout + queue_timeout + upload time must stay below the build time limit.
+      category: Advanced
+  - queue_timeout: "900"
+    opts:
+      title: Queue timeout (seconds)
+      summary: Keep retrying while the key's run limit or the device is busy, for up to this long.
+      category: Advanced
+  - idempotency_key: ""
+    opts:
+      title: Idempotency key
+      summary: Leave empty to derive one from the build slug, the arguments and the app content.
+      description: |-
+        With the default CLI the key is derived from `BITRISE_BUILD_SLUG`, so the CLI's own request
+        retries, and a repeat of this step with the same inputs inside one build, return the run
+        already started. A rebuild gets a new slug and starts a new, charged run. Set a key when two
+        runs with identical inputs in one build must both start.
+      category: Advanced
+  - cli_package: "@coreautomata/cli@0.4.0"
+    opts:
+      title: CLI package
+      summary: The CLI package to run with npx. Defaults to the exact version this step was tested with.
+      category: Advanced
+      is_required: true
+
+outputs:
+  - COREAUTOMATA_RUN_ID:
+    opts:
+      title: Run id
+      summary: The CoreAutomata run id (empty when the run did not start).
+  - COREAUTOMATA_RUN_STATUS:
+    opts:
+      title: Run status
+      summary: passed, failed, cancelled, error, skipped, an open status (queued, running, cancelling) or not_started.
+  - COREAUTOMATA_BOARD_URL:
+    opts:
+      title: Run page
+      summary: The run's page in CoreAutomata.
+  - COREAUTOMATA_JUNIT_PATH:
+    opts:
+      title: JUnit report path
+      summary: The JUnit XML report the step wrote.
+  - COREAUTOMATA_SUMMARY_PATH:
+    opts:
+      title: Summary path
+      summary: The Markdown run summary, in the deploy directory.

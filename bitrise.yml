@@ -1,0 +1,128 @@
+format_version: "13"
+default_step_lib_source: https://github.com/bitrise-io/bitrise-steplib.git
+project_type: other
+
+# Local checks for the step (bitrise run test / audit-this-step / share-this-step).
+# `test` runs the step from this directory (path::./) against a local fake CoreAutomata API,
+# never the real service and never a real key. The fake is test/fake-api.mjs in this
+# repository (Node.js 20.3 or newer, no dependencies). Until
+# @coreautomata/cli@0.4.0 is on npm, set CLI_PACKAGE to a packed tarball (npm pack).
+
+app:
+  envs:
+    - STEP_ID: coreautomata-run
+    - FAKE_API_SCRIPT: test/fake-api.mjs
+    - CLI_PACKAGE: "@coreautomata/cli@0.4.0"
+
+workflows:
+  test:
+    steps:
+      - script@1:
+          title: Start the fake API
+          inputs:
+            - content: |-
+                #!/usr/bin/env bash
+                set -euo pipefail
+                log="$(mktemp)"
+                node "$FAKE_API_SCRIPT" >"$log" 2>&1 &
+                for _ in $(seq 1 50); do
+                  if grep -q '^FAKE_API_URL=' "$log"; then break; fi
+                  sleep 0.1
+                done
+                url="$(sed -n 's/^FAKE_API_URL=//p' "$log")"
+                [ -n "$url" ] || { cat "$log"; exit 1; }
+                envman add --key FAKE_API_URL --value "$url"
+                # A throwaway value in the shape of a key: the fake API accepts any "cai_" bearer.
+                envman add --key TEST_API_KEY --value "cai_$(date +%s)localtest" --sensitive
+      - path::./:
+          title: Passing run
+          inputs:
+            - api_key: $TEST_API_KEY
+            - base_url: $FAKE_API_URL
+            - project: pass
+            - smoke: "yes"
+            - cli_package: $CLI_PACKAGE
+      - script@1:
+          title: Check the passing run
+          inputs:
+            - content: |-
+                #!/usr/bin/env bash
+                set -euo pipefail
+                [ "$COREAUTOMATA_RUN_STATUS" = "passed" ]
+                [ -n "$COREAUTOMATA_RUN_ID" ]
+                [ -f "$COREAUTOMATA_JUNIT_PATH" ]
+                [ -f "$COREAUTOMATA_SUMMARY_PATH" ]
+      - path::./:
+          title: Failing run (allowed to fail)
+          is_skippable: true
+          inputs:
+            - api_key: $TEST_API_KEY
+            - base_url: $FAKE_API_URL
+            - project: fail
+            - tag: smoke
+            - cli_package: $CLI_PACKAGE
+      - script@1:
+          title: Check the failing run
+          inputs:
+            - content: |-
+                #!/usr/bin/env bash
+                set -euo pipefail
+                [ "$COREAUTOMATA_RUN_STATUS" = "failed" ]
+                grep -q '<failure' "$COREAUTOMATA_JUNIT_PATH"
+      - path::./:
+          title: Device error (allowed to fail)
+          is_skippable: true
+          inputs:
+            - api_key: $TEST_API_KEY
+            - base_url: $FAKE_API_URL
+            - project: device-error
+            - smoke: "yes"
+            - cli_package: $CLI_PACKAGE
+      - path::./:
+          title: Run that cannot start (allowed to fail)
+          is_skippable: true
+          inputs:
+            - api_key: $TEST_API_KEY
+            - base_url: $FAKE_API_URL
+            - project: not-started
+            - smoke: "yes"
+            - cli_package: $CLI_PACKAGE
+      - script@1:
+          title: Check the run that did not start
+          inputs:
+            - content: |-
+                #!/usr/bin/env bash
+                set -euo pipefail
+                [ "$COREAUTOMATA_RUN_STATUS" = "not_started" ]
+                grep -q 'NO_DEVICE_ONLINE' "$COREAUTOMATA_JUNIT_PATH"
+
+  audit-this-step:
+    steps:
+      - script@1:
+          title: Audit step.yml
+          inputs:
+            - content: |-
+                #!/usr/bin/env bash
+                set -euo pipefail
+                stepman audit --step-yml ./step.yml
+
+  share-this-step:
+    description: |-
+      Shares a new version of the step on the Bitrise StepLib. Set MY_STEPLIB_REPO_FORK_GIT_URL
+      (your fork of bitrise-steplib), BITRISE_STEP_VERSION (the new tag of this repo, which must
+      already be pushed) and BITRISE_STEP_GIT_CLONE_URL (this repo's public https clone URL).
+    envs:
+      - MY_STEPLIB_REPO_FORK_GIT_URL: $MY_STEPLIB_REPO_FORK_GIT_URL
+      - BITRISE_STEP_ID: $STEP_ID
+      - BITRISE_STEP_VERSION: $BITRISE_STEP_VERSION
+      - BITRISE_STEP_GIT_CLONE_URL: https://github.com/coreautomata/bitrise-step-coreautomata.git
+    steps:
+      - script@1:
+          title: Share on the StepLib
+          inputs:
+            - content: |-
+                #!/usr/bin/env bash
+                set -euo pipefail
+                bitrise share start -c "$MY_STEPLIB_REPO_FORK_GIT_URL"
+                bitrise share create --stepid "$BITRISE_STEP_ID" --tag "$BITRISE_STEP_VERSION" --git "$BITRISE_STEP_GIT_CLONE_URL"
+                bitrise share finish

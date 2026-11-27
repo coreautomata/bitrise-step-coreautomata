@@ -1,0 +1,7 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 256 256" role="img" aria-label="CoreAutomata">
+  <rect width="256" height="256" fill="#1d4ed8"/>
+  <!-- A phone with a check mark, inside the 60 px margin the StepLib asks for. -->
+  <rect x="90" y="60" width="76" height="136" rx="12" fill="none" stroke="#ffffff" stroke-width="8"/>
+  <rect x="116" y="176" width="24" height="6" rx="3" fill="#ffffff"/>
+  <path d="M107 126 l15 15 l28 -30" fill="none" stroke="#ffffff" stroke-width="10" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>
